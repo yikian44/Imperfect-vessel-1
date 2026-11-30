@@ -665,6 +665,15 @@
       pointer-events: none;
     }
 
+    .panel-done-btn {
+      background: #1e1d1a !important;
+      color: #f4f1ea !important;
+      border-color: #1e1d1a !important;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
     .history-icon {
       width: 12px;
       height: 12px;

@@ -1583,12 +1583,12 @@
       e.stopPropagation();
     });
 
-    // Prevent uiPanel clicks from deselecting the active fragment
+    // Prevent uiPanel / done / info clicks from deselecting prematurely
     document.body.addEventListener('pointerdown', (e) => {
       if (!e.isPrimary) return; // allow second finger touches for rotation
       if ((isSettling && !isFreeArrange) || isPrologue) return;
-      // Do NOT deselect when clicking inside the UI panel (color/texture buttons etc.)
       if (uiPanel && uiPanel.contains(e.target)) return;
+      if (e.target && e.target.closest && e.target.closest('#done-arrange-btn, #info-btn, #gesture-hint')) return;
       deselectFragment();
     });
 
@@ -1639,9 +1639,7 @@
         selectedFragment.element.classList.remove('selected');
         selectedFragment = null;
       }
-      if (!isFreeArrange || window.innerWidth >= 768) {
-        uiPanel.classList.remove('visible');
-      }
+      uiPanel.classList.remove('visible');
       updateCachedPanelDimensions();
       document.body.classList.remove('has-selected');
 
@@ -2639,7 +2637,7 @@
       if (window.innerWidth < 768) {
         document.getElementById('style-menu-content').style.display = 'none';
         document.getElementById('style-arrow-icon').classList.remove('expanded');
-        uiPanel.classList.add('visible');
+        uiPanel.classList.remove('visible');
         updateCachedPanelDimensions();
       } else {
         document.getElementById('style-menu-content').style.display = 'flex';
@@ -2914,6 +2912,13 @@
     const doneArrangeBtn = document.getElementById('done-arrange-btn');
     if (doneArrangeBtn) {
       doneArrangeBtn.addEventListener('click', handleDoneArrange);
+    }
+    const panelDoneBtn = document.getElementById('panel-done-btn');
+    if (panelDoneBtn) {
+      panelDoneBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleDoneArrange();
+      });
     }
 
 
@@ -4333,7 +4338,7 @@
       document.getElementById('free-arrange-btn').style.display = 'none';
       document.getElementById('arrange-tools').style.display = 'block';
       if (window.innerWidth < 768) {
-        uiPanel.classList.add('visible');
+        uiPanel.classList.remove('visible');
         updateCachedPanelDimensions();
       }
       
