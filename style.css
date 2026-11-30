@@ -1163,10 +1163,10 @@
         flex-wrap: nowrap;
         overflow-x: auto;
         justify-content: flex-start;
-        padding-bottom: 12px;
+        padding: 6px 8px 12px 8px;
         -webkit-overflow-scrolling: touch;
         touch-action: pan-x;
-        gap: 16px;
+        gap: 18px;
         user-select: none;
         -webkit-user-select: none;
         cursor: grab;
@@ -1178,7 +1178,13 @@
         flex: 0 0 auto;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 7px;
+      }
+      .color-swatches-row {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        gap: 11px;
       }
       /* Hide scrollbar for a cleaner look */
       .options-row::-webkit-scrollbar {
@@ -1190,8 +1196,8 @@
       }
       .color-btn {
         flex: 0 0 auto;
-        width: 32px;
-        height: 32px;
+        width: 38px;
+        height: 38px;
         touch-action: pan-x;
       }
       .texture-btn, .undo-btn {
@@ -3201,6 +3207,32 @@
         width: 12px;
         height: 12px;
       }
+    }
+
+    /* Color Swatch Row & Active Style Selection Ring */
+    .color-swatches-row {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    @media (max-width: 768px) {
+      .color-swatches-row {
+        flex-wrap: nowrap;
+        gap: 11px;
+      }
+    }
+
+    .color-btn.active {
+      box-shadow: 0 0 0 2px #ffffff, 0 0 0 3.8px #181716 !important;
+      transform: scale(1.04);
+    }
+
+    .texture-btn.active {
+      background: #181716 !important;
+      color: #f4f1ea !important;
+      border-color: #181716 !important;
     }
 
 

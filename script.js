@@ -503,16 +503,19 @@
       label.style.whiteSpace = 'nowrap';
       
       const row = document.createElement('div');
-      row.style.display = 'flex';
-      row.style.flexDirection = 'row';
-      row.style.gap = '10px';
-      row.style.flexWrap = 'wrap';
+      row.className = 'color-swatches-row';
       
       colors.forEach(color => {
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'color-btn';
+        btn.dataset.color = color.toLowerCase();
         btn.style.backgroundColor = color;
-        btn.onclick = () => applyColor(color);
+        btn.setAttribute('aria-label', `${category} ${color}`);
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          applyColor(color);
+        });
         row.appendChild(btn);
       });
       
@@ -522,10 +525,24 @@
     });
 
     document.querySelectorAll('.texture-btn').forEach(btn => {
-      btn.onclick = () => applyTexture(btn.dataset.texture);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        applyTexture(btn.dataset.texture);
+      });
     });
 
-    // Drag-to-Scroll Helper for Mobile Simulator & Mouse/Touch
+    function syncActiveStyleIndicators() {
+      const activeColor = selectedFragment && selectedFragment.color ? selectedFragment.color.toLowerCase() : '';
+      const activeTex = selectedFragment && selectedFragment.texture ? selectedFragment.texture : 'none';
+      document.querySelectorAll('.color-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.color === activeColor);
+      });
+      document.querySelectorAll('.texture-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.texture === activeTex);
+      });
+    }
+
+    // Mouse-only Drag-to-Scroll Helper (touch devices use native smooth pan-x scrolling without click interference)
     function makeDraggableScroll(el) {
       if (!el) return;
       let isDown = false;
@@ -538,7 +555,7 @@
       let animId = null;
 
       el.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
         isDown = true;
         isDragged = false;
         startX = e.clientX;
@@ -550,9 +567,9 @@
       });
 
       window.addEventListener('pointermove', (e) => {
-        if (!isDown) return;
+        if (!isDown || e.pointerType !== 'mouse') return;
         const dx = e.clientX - startX;
-        if (Math.abs(dx) > 4) {
+        if (Math.abs(dx) > 6) {
           isDragged = true;
         }
         if (isDragged) {
@@ -565,8 +582,8 @@
         }
       });
 
-      const handleRelease = () => {
-        if (!isDown) return;
+      const handleRelease = (e) => {
+        if (!isDown || (e && e.pointerType !== 'mouse')) return;
         isDown = false;
         if (isDragged) {
           const captureClick = (clickEvt) => {
@@ -575,6 +592,8 @@
             window.removeEventListener('click', captureClick, true);
           };
           window.addEventListener('click', captureClick, true);
+          // Auto-expire safeguard so a missed click never swallows a future tap/click
+          setTimeout(() => window.removeEventListener('click', captureClick, true), 60);
 
           let currentVel = velX * 14;
           const momentumLoop = () => {
@@ -1607,6 +1626,7 @@
       }
 
       document.body.classList.add('has-selected');
+      syncActiveStyleIndicators();
       editCount += 0.5;
       checkRelaxNotification();
 
@@ -1641,6 +1661,7 @@
       updateHistoryButtons();
       selectedFragment.color = color;
       selectedFragment.pathElement.setAttribute("fill", color);
+      syncActiveStyleIndicators();
       editCount++;
       checkRelaxNotification();
     }
@@ -1660,6 +1681,7 @@
       } else {
         selectedFragment.textureOverlay.setAttribute("fill", `url(#${textureId})`);
       }
+      syncActiveStyleIndicators();
       editCount++;
       checkRelaxNotification();
     }
