@@ -2913,13 +2913,6 @@
     if (doneArrangeBtn) {
       doneArrangeBtn.addEventListener('click', handleDoneArrange);
     }
-    const panelDoneBtn = document.getElementById('panel-done-btn');
-    if (panelDoneBtn) {
-      panelDoneBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        handleDoneArrange();
-      });
-    }
 
 
     const infoBtn = document.getElementById('info-btn');
