@@ -37,6 +37,8 @@
 
     let editCount = 0;
     let lastNotifiedEditCount = 0;
+    let currentFinalText = "You knew when to stop.";
+    let currentFinalQuote = "\"Less is more.\" — Ludwig Mies van der Rohe";
     let activeToastTimeout = null;
 
     const relaxPhrases = [
@@ -164,14 +166,121 @@
       const video = document.getElementById('loader-video');
       const siteLogo = document.getElementById('site-logo');
       const prologue = document.getElementById('prologue');
+      const skipHint = document.getElementById('loader-skip-hint');
+      const firstPlayHint = document.getElementById('first-play-hint');
+      const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      const forceIntro = new URLSearchParams(window.location.search).get('intro') === '1';
+
+      let hasSeenIntro = false;
+      try { hasSeenIntro = localStorage.getItem('iv_seen_intro') === '1'; } catch (_) {}
+
+      let firstHintDismissed = false;
+      let firstHintTimer = null;
+      function dismissFirstPlayHint() {
+        if (firstHintDismissed) return;
+        firstHintDismissed = true;
+        if (firstHintTimer) clearTimeout(firstHintTimer);
+        if (firstPlayHint) firstPlayHint.classList.remove('visible');
+      }
+      function scheduleFirstPlayHint() {
+        if (!firstPlayHint || firstHintDismissed) return;
+        const glazeAction = isCoarsePointer ? 'Tap to glaze' : 'Click to glaze';
+        firstPlayHint.innerHTML = `
+          <span class="hint-step">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/>
+              <polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/>
+              <line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/>
+            </svg>
+            <span>Drag shards</span>
+          </span>
+          <span class="hint-sep" aria-hidden="true"></span>
+          <span class="hint-step">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+            </svg>
+            <span>${glazeAction}</span>
+          </span>
+          <span class="hint-sep" aria-hidden="true"></span>
+          <span class="hint-step">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/>
+            </svg>
+            <span>Release</span>
+          </span>
+        `;
+        firstHintTimer = setTimeout(() => {
+          if (!firstHintDismissed && !isSettling && !isPrologue) {
+            firstPlayHint.classList.add('visible');
+          }
+        }, 650);
+        // Auto-fade out quietly after 11s even without interaction
+        setTimeout(dismissFirstPlayHint, 11650);
+      }
+
+      // Dismiss whisper hint on the user's very first canvas, panel, or RELEASE interaction
+      ['canvas-container', 'ui-panel', 'let-go-btn'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const onInteract = () => { if (!isPrologue) dismissFirstPlayHint(); };
+        el.addEventListener('pointerdown', onInteract, { passive: true });
+        el.addEventListener('click', onInteract, { passive: true });
+      });
 
       if (video) {
-        // 9-second fallback timer so the user is never stuck if the video fails to load/play
-        let fallbackTimer = setTimeout(triggerFallback, 9000);
+        let introDone = false;
+        let skipHintTimer = null;
+        let fallbackTimer = setTimeout(() => triggerFallback(false), 9000);
+        let autoplayCheckTimer = null;
+        const introStartTs = Date.now();
 
-        function triggerFallback() {
+        const attemptPlay = () => {
+          if (introDone) return;
+          video.muted = true;
+          try {
+            const playPromise = video.play();
+            if (playPromise !== undefined && typeof playPromise.catch === 'function') {
+              playPromise.catch(() => {});
+            }
+          } catch (_) {}
+        };
+
+        const handleSkipKey = (e) => {
+          if (introDone) return;
+          if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') {
+            e.preventDefault();
+            triggerFallback(true);
+          }
+        };
+
+        const handleSkipTap = (e) => {
+          if (introDone) return;
+          if (Date.now() - introStartTs < 350) {
+            attemptPlay();
+            return;
+          }
+          e.stopPropagation();
+          triggerFallback(true);
+        };
+
+        function triggerFallback(fast = false) {
+          if (introDone) return;
+          introDone = true;
           clearTimeout(fallbackTimer);
+          clearTimeout(skipHintTimer);
+          clearTimeout(autoplayCheckTimer);
+
+          try { localStorage.setItem('iv_seen_intro', '1'); } catch (_) {}
+          try { video.pause(); } catch (_) {}
+
+          window.removeEventListener('touchstart', attemptPlay);
+          window.removeEventListener('pointerdown', attemptPlay);
+          window.removeEventListener('keydown', handleSkipKey);
+          if (loader) loader.removeEventListener('click', handleSkipTap);
+          if (skipHint) skipHint.classList.remove('visible');
+
           if (loader && loader.style.display !== 'none') {
+            if (fast) loader.style.transitionDuration = '0.45s';
             loader.classList.add('slide-up');
             isPrologue = false;
             if (prologue) prologue.style.display = 'none';
@@ -179,74 +288,66 @@
             setTimeout(() => {
               loader.style.display = 'none';
               isIntroComplete = true;
-            }, 1200);
+              scheduleFirstPlayHint();
+            }, fast ? 480 : 1100);
+          } else {
+            isPrologue = false;
+            isIntroComplete = true;
+            if (prologue) prologue.style.display = 'none';
+            if (siteLogo) siteLogo.classList.add('visible');
+            scheduleFirstPlayHint();
           }
         }
 
-        // Force play programmatically (handles Mobile Safari & Chrome Mobile Simulator quirks)
-        video.muted = true;
-        video.defaultMuted = true;
-        video.playsInline = true;
-
-        const attemptPlay = () => {
+        // Returning visitors skip the 10s intro automatically (use ?intro=1 to replay)
+        if (hasSeenIntro && !forceIntro) {
+          setTimeout(() => triggerFallback(true), 180);
+        } else {
           video.muted = true;
-          try {
-            const playPromise = video.play();
-            if (playPromise !== undefined && typeof playPromise.catch === 'function') {
-              playPromise.catch(e => {
-                console.log("Autoplay waiting for user gesture or load:", e);
-              });
+          video.defaultMuted = true;
+          video.playsInline = true;
+
+          attemptPlay();
+          video.addEventListener('canplay', attemptPlay);
+          video.addEventListener('loadeddata', attemptPlay);
+          window.addEventListener('touchstart', attemptPlay, { passive: true });
+          window.addEventListener('pointerdown', attemptPlay, { passive: true });
+          window.addEventListener('keydown', handleSkipKey);
+          if (loader) loader.addEventListener('click', handleSkipTap);
+
+          if (skipHint) {
+            skipHint.textContent = isCoarsePointer ? 'TAP TO SKIP' : 'CLICK TO SKIP';
+            skipHintTimer = setTimeout(() => {
+              if (!introDone) skipHint.classList.add('visible');
+            }, 1100);
+          }
+
+          video.addEventListener('error', () => triggerFallback(true));
+
+          autoplayCheckTimer = setTimeout(() => {
+            if (!introDone && video.paused && video.currentTime === 0) {
+              triggerFallback(false);
             }
-          } catch(err) {
-            console.log("Play attempt error:", err);
-          }
-        };
+          }, 4500);
 
-        // Try playing immediately and on video ready events
-        attemptPlay();
-        video.addEventListener('canplay', attemptPlay);
-        video.addEventListener('loadeddata', attemptPlay);
-        if (loader) loader.addEventListener('click', attemptPlay);
-        window.addEventListener('touchstart', attemptPlay);
-        window.addEventListener('pointerdown', attemptPlay);
+          video.addEventListener('ended', () => triggerFallback(false));
 
-        video.addEventListener('error', () => {
-          console.log("Video load error, triggering fallback.");
-          triggerFallback();
-        });
-
-        // 4.5-second fallback check: if video didn't start playing, slide up after animated SVG intro completes
-        setTimeout(() => {
-          if (video.paused && video.currentTime === 0) {
-            console.log("Video autoplay suppressed by Mobile Simulator. Smoothly transitioning animated SVG logo intro.");
-            triggerFallback();
-          }
-        }, 4500);
-
-        // Slide up when the video ends natively
-        video.addEventListener('ended', () => {
-          triggerFallback();
-        });
-        
-        // Sync crystalline chime clink sound to play at exactly 5.0 seconds
-        let chimePlayed = false;
-        video.addEventListener('timeupdate', () => {
-          if (video.currentTime >= 5.0 && !chimePlayed) {
-            chimePlayed = true;
-            try {
-              if (typeof playClink === 'function') {
-                playClink();
-              }
-            } catch(e) {}
-          }
-        });
+          // Sync crystalline chime clink sound to play at 5.0 seconds
+          let chimePlayed = false;
+          video.addEventListener('timeupdate', () => {
+            if (!introDone && video.currentTime >= 5.0 && !chimePlayed) {
+              chimePlayed = true;
+              try { if (typeof playClink === 'function') playClink(); } catch (_) {}
+            }
+          });
+        }
       } else {
-        // Instant fallback if video element isn't in DOM
         isPrologue = false;
         isIntroComplete = true;
         if (prologue) prologue.style.display = 'none';
         if (siteLogo) siteLogo.classList.add('visible');
         if (loader) loader.style.display = 'none';
+        scheduleFirstPlayHint();
       }
     });
 
@@ -564,6 +665,34 @@
       }
       initDrone();
     }, { once: true });
+
+    // Browser lifecycle: suspend WebAudio & animation ticking when tab is hidden / phone locked
+    let isTabHidden = document.hidden;
+    let mainRafId = null;
+    document.addEventListener('visibilitychange', () => {
+      isTabHidden = document.hidden;
+      if (isTabHidden) {
+        if (audioCtx && audioCtx.state === 'running') {
+          audioCtx.suspend().catch(() => {});
+        }
+        if (mainRafId !== null) {
+          cancelAnimationFrame(mainRafId);
+          mainRafId = null;
+        }
+      } else {
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        if (mainRafId === null && typeof animate === 'function') {
+          mainRafId = requestAnimationFrame(animate);
+        }
+      }
+    });
+
+    // Prevent native long-press browser menu on the interactive canvas only
+    if (container) {
+      container.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
 
     function playClink() {
       initAudio();
@@ -1914,7 +2043,11 @@
       updateDrone(tensionFactor);
       updateCursor();
 
-      requestAnimationFrame(animate);
+      if (!isTabHidden) {
+        mainRafId = requestAnimationFrame(animate);
+      } else {
+        mainRafId = null;
+      }
     }
 
     // Let Go Interaction
@@ -2016,6 +2149,8 @@
         ]);
       }
 
+      currentFinalText = text;
+      currentFinalQuote = quote;
       finalMessage.innerHTML = `${text}<br><span style="font-size: 0.6em; opacity: 0.7; display: block; margin-top: 10px; font-weight: normal; font-style: italic;">${quote}</span>`;
       finalMessage.style.opacity = '';
       finalMessage.style.pointerEvents = '';
@@ -2821,8 +2956,9 @@
       const a = adjs[Math.floor(Math.random() * adjs.length)];
       const n = nouns[Math.floor(Math.random() * nouns.length)];
       const s = suffixes[Math.floor(Math.random() * suffixes.length)];
+      const article = /^[aeiou]/i.test(a) ? 'an' : 'a';
       
-      return Math.random() > 0.3 ? `Portrait of a ${a} ${n}` : `The ${a} ${n}, ${s}`;
+      return Math.random() > 0.3 ? `Portrait of ${article} ${a} ${n}` : `The ${a} ${n}, ${s}`;
     }
 
     function generateVesselBlob(userTitle, forGallery = false) {
@@ -2920,26 +3056,563 @@
       });
     }
 
-    document.getElementById('save-btn').addEventListener('click', () => {
-      const suggestedTitle = generateTitle();
-      const userTitle = prompt("Name your artwork:", suggestedTitle);
-      
-      if (userTitle === null) return; // User cancelled save
+    // -------------------------------------------------------------
+    // Collector Edition Share Card Generator (9:16 Story & 4:5 Feed)
+    // -------------------------------------------------------------
+    function getEditArchetype(count) {
+      const rounded = Math.round(count);
+      if (rounded <= 0) return { label: "0 EDITS · UNTOUCHED", count: 0 };
+      if (rounded <= 4) return { label: `${rounded} ${rounded === 1 ? 'EDIT' : 'EDITS'} · RESTRAINT`, count: rounded };
+      if (rounded <= 15) return { label: `${rounded} EDITS · BALANCED`, count: rounded };
+      if (rounded <= 25) return { label: `${rounded} EDITS · HOLDING ON`, count: rounded };
+      return { label: `${rounded} EDITS · LET GO`, count: rounded };
+    }
 
-      generateVesselBlob(userTitle).then(pngBlob => {
-        const pngUrl = URL.createObjectURL(pngBlob);
-        const a = document.createElement('a');
-        a.href = pngUrl;
-        a.download = 'imperfect_vessel.png';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(pngUrl);
-      }).catch(err => {
-        console.error("Save error:", err);
-        alert("Failed to save image.");
+    function computeVesselBounds() {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      fragments.forEach(f => {
+        const nums = (f.path || '').match(/-?\d*\.?\d+/g);
+        if (!nums || nums.length < 2) return;
+        const rad = ((f.rot || 0) * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const sc = f.scale || 1;
+        for (let i = 0; i + 1 < nums.length; i += 2) {
+          const px = parseFloat(nums[i]) - (f.cx || 0);
+          const py = parseFloat(nums[i + 1]) - (f.cy || 0);
+          const rx = (px * cos - py * sin) * sc + (f.x || 0) + (f.cx || 0);
+          const ry = (px * sin + py * cos) * sc + (f.y || 0) + (f.cy || 0);
+          if (rx < minX) minX = rx;
+          if (rx > maxX) maxX = rx;
+          if (ry < minY) minY = ry;
+          if (ry > maxY) maxY = ry;
+        }
       });
+      if (!isFinite(minX)) return { cx: 0, cy: 0, size: 460 };
+      const bw = Math.max(120, maxX - minX);
+      const bh = Math.max(120, maxY - minY);
+      const size = Math.max(bw, bh) * 1.24;
+      return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, size };
+    }
+
+    function renderVesselArtImage(outputSize = 920) {
+      return new Promise((resolve, reject) => {
+        const bounds = computeVesselBounds();
+        const vx = bounds.cx - bounds.size / 2;
+        const vy = bounds.cy - bounds.size / 2;
+        const svgFilters = document.getElementById('filter-defs').innerHTML;
+
+        let goldMarkup = '';
+        const goldEl = document.getElementById('gold-underlay-svg');
+        if (!isCustomArranged && goldEl && goldEl.style.display !== 'none') {
+          goldMarkup = goldEl.innerHTML;
+        }
+
+        let fragMarkup = '';
+        fragments.forEach(f => {
+          const clipId = `card-clip-${f.id}`;
+          const textureOverlayString = f.texture !== 'none'
+            ? `<path d="${f.path}" fill="url(#${f.texture})" pointer-events="none" />`
+            : '';
+          fragMarkup += `
+            <g transform="translate(${f.x + f.cx}, ${f.y + f.cy}) rotate(${f.rot}) scale(${f.scale}) translate(${-f.cx}, ${-f.cy})">
+              <clipPath id="${clipId}"><path d="${f.path}" /></clipPath>
+              <g clip-path="url(#${clipId})">
+                <path d="${f.path}" fill="${f.color}" />
+                ${textureOverlayString}
+                ${f.featureSvgString || ''}
+              </g>
+            </g>`;
+        });
+
+        const svgContent = `<svg xmlns="http://www.w3.org/2000/svg" width="${outputSize}" height="${outputSize}" viewBox="${vx} ${vy} ${bounds.size} ${bounds.size}">
+          ${svgFilters}
+          <g>${goldMarkup}</g>
+          ${fragMarkup}
+        </svg>`;
+
+        const blob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+        img.src = url;
+      });
+    }
+
+    function drawBrandMarkCanvas(ctx, x, y, width, fillColor) {
+      const s = width / 98;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s, s);
+      ctx.fillStyle = fillColor;
+      const polys = [
+        [[0, 0], [48, 0], [24, 24]],
+        [[50, 0], [98, 0], [74, 24]],
+        [[50, 29], [50, 43], [81, 36]],
+        [[42, 55], [63, 55], [52.5, 66]]
+      ];
+      polys.forEach(pts => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.closePath();
+        ctx.fill();
+      });
+      ctx.restore();
+    }
+
+    function wrapCanvasLines(ctx, text, maxWidth, maxLines = 3) {
+      const words = (text || '').trim().split(/\s+/);
+      if (!words.length || !words[0]) return [];
+      const lines = [];
+      let line = words[0];
+      for (let i = 1; i < words.length; i++) {
+        const test = line + ' ' + words[i];
+        if (ctx.measureText(test).width <= maxWidth) {
+          line = test;
+        } else {
+          lines.push(line);
+          line = words[i];
+          if (lines.length >= maxLines - 1) break;
+        }
+      }
+      lines.push(line);
+      return lines.slice(0, maxLines);
+    }
+
+    function drawRoundedRectPath(ctx, x, y, w, h, r) {
+      const cr = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + cr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, cr);
+      ctx.arcTo(x + w, y + h, x, y + h, cr);
+      ctx.arcTo(x, y + h, x, y, cr);
+      ctx.arcTo(x, y, x + w, y, cr);
+      ctx.closePath();
+    }
+
+    function drawSpacedText(ctx, text, x, y, letterSpacing, align = 'left') {
+      const chars = Array.from(text);
+      let totalW = 0;
+      chars.forEach((ch, idx) => {
+        totalW += ctx.measureText(ch).width + (idx < chars.length - 1 ? letterSpacing : 0);
+      });
+      let cursor = x;
+      if (align === 'center') cursor = x - totalW / 2;
+      else if (align === 'right') cursor = x - totalW;
+      ctx.textAlign = 'left';
+      chars.forEach(ch => {
+        ctx.fillText(ch, cursor, y);
+        cursor += ctx.measureText(ch).width + letterSpacing;
+      });
+    }
+
+    let _cachedGrainPattern = null;
+    function getFilmGrainTile() {
+      if (_cachedGrainPattern) return _cachedGrainPattern;
+      const tile = document.createElement('canvas');
+      tile.width = 128;
+      tile.height = 128;
+      const tctx = tile.getContext('2d');
+      const imgData = tctx.createImageData(128, 128);
+      const d = imgData.data;
+      let seed = 1337;
+      for (let i = 0; i < d.length; i += 4) {
+        seed = (seed * 16807) % 2147483647;
+        const v = (seed & 255);
+        d[i] = v;
+        d[i + 1] = v;
+        d[i + 2] = v;
+        d[i + 3] = 255;
+      }
+      tctx.putImageData(imgData, 0, 0);
+      _cachedGrainPattern = tile;
+      return tile;
+    }
+
+    async function generateCollectorCardBlob({ title, theme = 'light', format = 'story', editionNo = '042' }) {
+      if (document.fonts && document.fonts.ready) {
+        try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 800))]); } catch (_) {}
+      }
+
+      const isDark = theme === 'dark';
+      const isStory = format === 'story';
+      const W = 1080;
+      const H = isStory ? 1920 : 1350;
+
+      const artImg = await renderVesselArtImage(960);
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      // 1. Background & Studio Lighting
+      if (isDark) {
+        const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.42, 60, W * 0.5, H * 0.45, H * 0.72);
+        bgGrad.addColorStop(0, '#25221d');
+        bgGrad.addColorStop(0.54, '#141311');
+        bgGrad.addColorStop(1, '#0a0908');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        const goldHalo = ctx.createRadialGradient(W * 0.5, H * 0.42, 20, W * 0.5, H * 0.42, 460);
+        goldHalo.addColorStop(0, 'rgba(212, 175, 55, 0.16)');
+        goldHalo.addColorStop(0.5, 'rgba(212, 175, 55, 0.04)');
+        goldHalo.addColorStop(1, 'rgba(212, 175, 55, 0)');
+        ctx.fillStyle = goldHalo;
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        ctx.fillStyle = '#e8e6e1';
+        ctx.fillRect(0, 0, W, H);
+
+        const keyGrad = ctx.createRadialGradient(W * 0.5, H * 0.18, 40, W * 0.5, H * 0.25, H * 0.65);
+        keyGrad.addColorStop(0, 'rgba(255, 253, 247, 0.78)');
+        keyGrad.addColorStop(1, 'rgba(232, 230, 225, 0)');
+        ctx.fillStyle = keyGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        const warmGlow = ctx.createRadialGradient(W * 0.5, H * 0.44, 20, W * 0.5, H * 0.44, 440);
+        warmGlow.addColorStop(0, 'rgba(212, 175, 55, 0.12)');
+        warmGlow.addColorStop(1, 'rgba(212, 175, 55, 0)');
+        ctx.fillStyle = warmGlow;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      const inkPrimary = isDark ? '#f4f1ea' : '#181716';
+      const inkSecondary = isDark ? 'rgba(244, 241, 234, 0.68)' : '#5b5852';
+      const inkMuted = isDark ? 'rgba(244, 241, 234, 0.44)' : 'rgba(24, 23, 22, 0.46)';
+      const goldAccent = isDark ? '#d4af37' : '#8c7330';
+
+      // 2. Top Editorial Rail
+      const padX = 78;
+      const topY = isStory ? 112 : 68;
+      drawBrandMarkCanvas(ctx, padX, topY - 4, 44, inkPrimary);
+
+      ctx.fillStyle = inkPrimary;
+      ctx.font = "500 15px 'Clash Grotesk Variable', 'Clash Grotesk', 'Plus Jakarta Sans', sans-serif";
+      ctx.textBaseline = 'middle';
+      drawSpacedText(ctx, 'IMPERFECT VESSEL', padX + 58, topY + 11, 3.6, 'left');
+
+      const now = new Date();
+      const dateStr = now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).toUpperCase();
+      ctx.fillStyle = inkMuted;
+      ctx.font = "500 14px 'Clash Grotesk Variable', 'Clash Grotesk', 'Plus Jakarta Sans', sans-serif";
+      drawSpacedText(ctx, `${dateStr}  ·  NO. ${editionNo}`, W - padX, topY + 11, 2.8, 'right');
+
+      // 3. Center Exhibition Artwork Mat Frame
+      const matX = padX;
+      const matW = W - padX * 2;
+      const matY = isStory ? 210 : 146;
+      const matH = isStory ? 950 : 680;
+
+      ctx.save();
+      drawRoundedRectPath(ctx, matX, matY, matW, matH, 36);
+      ctx.shadowColor = isDark ? 'rgba(0, 0, 0, 0.55)' : 'rgba(24, 23, 22, 0.10)';
+      ctx.shadowBlur = isDark ? 64 : 44;
+      ctx.shadowOffsetY = isDark ? 26 : 18;
+      ctx.fillStyle = isDark ? 'rgba(255, 253, 248, 0.045)' : 'rgba(255, 254, 250, 0.72)';
+      ctx.fill();
+      ctx.restore();
+
+      drawRoundedRectPath(ctx, matX, matY, matW, matH, 36);
+      ctx.strokeStyle = isDark ? 'rgba(212, 175, 55, 0.24)' : 'rgba(24, 23, 22, 0.08)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Subtle inner museum mat light
+      ctx.save();
+      drawRoundedRectPath(ctx, matX, matY, matW, matH, 36);
+      ctx.clip();
+      const matInnerGrad = ctx.createRadialGradient(W * 0.5, matY + matH * 0.48, 20, W * 0.5, matY + matH * 0.48, matW * 0.62);
+      if (isDark) {
+        matInnerGrad.addColorStop(0, 'rgba(244, 241, 234, 0.08)');
+        matInnerGrad.addColorStop(1, 'rgba(244, 241, 234, 0)');
+      } else {
+        matInnerGrad.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+        matInnerGrad.addColorStop(1, 'rgba(232, 230, 225, 0.08)');
+      }
+      ctx.fillStyle = matInnerGrad;
+      ctx.fillRect(matX, matY, matW, matH);
+
+      // Draw crisp centered live artwork
+      const artBox = Math.min(matW - 88, matH - 88);
+      const artX = (W - artBox) / 2;
+      const artY = matY + (matH - artBox) / 2;
+      ctx.drawImage(artImg, artX, artY, artBox, artBox);
+      ctx.restore();
+
+      // 4. Edit Intensity Badge Pill
+      const archetype = getEditArchetype(editCount);
+      const pillY = matY + matH + (isStory ? 66 : 44);
+      ctx.font = "500 15px 'Clash Grotesk Variable', 'Clash Grotesk', 'Plus Jakarta Sans', sans-serif";
+      const badgeLabel = archetype.label;
+      let badgeTextW = 0;
+      Array.from(badgeLabel).forEach((ch, idx) => {
+        badgeTextW += ctx.measureText(ch).width + (idx < badgeLabel.length - 1 ? 3.0 : 0);
+      });
+      const pillW = badgeTextW + 68;
+      const pillH = 44;
+      const pillX = (W - pillW) / 2;
+
+      drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, 999);
+      ctx.fillStyle = isDark ? 'rgba(244, 241, 234, 0.08)' : '#181716';
+      ctx.fill();
+      if (isDark) {
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.34)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+
+      // Gold dot inside pill
+      ctx.beginPath();
+      ctx.arc(pillX + 26, pillY + pillH / 2, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#d4af37';
+      ctx.fill();
+
+      ctx.fillStyle = '#f4f1ea';
+      ctx.textBaseline = 'middle';
+      drawSpacedText(ctx, badgeLabel, pillX + 42, pillY + pillH / 2 + 0.5, 3.0, 'left');
+
+      // 5. Artwork Title (Clash Grotesk Variable)
+      const cleanTitle = (title || 'Untitled Vessel').trim();
+      const titleSize = isStory ? 58 : 46;
+      ctx.font = `500 ${titleSize}px 'Clash Grotesk Variable', 'Clash Grotesk', 'Plus Jakarta Sans', sans-serif`;
+      ctx.fillStyle = inkPrimary;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const titleLines = wrapCanvasLines(ctx, cleanTitle, W - padX * 2 - 24, 2);
+      const titleStartY = pillY + pillH + (isStory ? 44 : 28);
+      const titleLH = titleSize * 1.12;
+      titleLines.forEach((ln, i) => {
+        ctx.fillText(ln, W / 2, titleStartY + i * titleLH);
+      });
+
+      // 6. Emotional Reflection & Philosophical Quote
+      const refStartY = titleStartY + titleLines.length * titleLH + (isStory ? 34 : 20);
+      const refSize = isStory ? 34 : 26;
+      ctx.font = `italic 400 ${refSize}px 'Cormorant Garamond', Georgia, serif`;
+      ctx.fillStyle = goldAccent;
+      ctx.textAlign = 'center';
+      ctx.fillText(`“${currentFinalText}”`, W / 2, refStartY);
+
+      const quoteSize = isStory ? 22 : 18;
+      ctx.font = `400 ${quoteSize}px 'Cormorant Garamond', Georgia, serif`;
+      ctx.fillStyle = inkSecondary;
+      const quoteLines = wrapCanvasLines(ctx, currentFinalQuote, W - padX * 2 - 64, 2);
+      const quoteStartY = refStartY + refSize + (isStory ? 18 : 12);
+      quoteLines.forEach((ln, i) => {
+        ctx.fillText(ln, W / 2, quoteStartY + i * (quoteSize * 1.42));
+      });
+
+      // 7. Bottom Viral Acquisition Footer Rail
+      const footerLineY = H - (isStory ? 136 : 92);
+      ctx.beginPath();
+      ctx.moveTo(padX, footerLineY);
+      ctx.lineTo(W - padX, footerLineY);
+      ctx.strokeStyle = isDark ? 'rgba(244, 241, 234, 0.14)' : 'rgba(24, 23, 22, 0.12)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      const footerTextY = footerLineY + (isStory ? 44 : 36);
+      ctx.fillStyle = inkMuted;
+      ctx.font = "500 13px 'Clash Grotesk Variable', 'Clash Grotesk', 'Plus Jakarta Sans', sans-serif";
+      ctx.textBaseline = 'middle';
+      drawSpacedText(ctx, 'BREAK PERFECTION · LET THE GOLD FILL THE CRACKS', padX, footerTextY, 2.6, 'left');
+
+      const liveHost = (window.location.host && !/localhost|127\.0\.0\.1/i.test(window.location.host))
+        ? window.location.host.toUpperCase()
+        : 'IMPERFECTVESSEL.ART';
+      ctx.fillStyle = isDark ? '#d4af37' : '#181716';
+      ctx.font = "500 14px 'Clash Grotesk Variable', 'Clash Grotesk', 'Plus Jakarta Sans', sans-serif";
+      drawSpacedText(ctx, liveHost, W - padX, footerTextY, 2.4, 'right');
+
+      // 8. Soft Analog Vignette + Subtle 35mm Paper/Film Grain
+      const vig = ctx.createRadialGradient(W * 0.5, H * 0.48, W * 0.35, W * 0.5, H * 0.5, H * 0.72);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, isDark ? 'rgba(0,0,0,0.42)' : 'rgba(20,18,15,0.12)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.save();
+      ctx.globalAlpha = isDark ? 0.032 : 0.024;
+      ctx.globalCompositeOperation = 'overlay';
+      const pat = ctx.createPattern(getFilmGrainTile(), 'repeat');
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fillRect(0, 0, W, H);
+      }
+      ctx.restore();
+
+      return new Promise((resolve, reject) => {
+        canvas.toBlob((pngBlob) => {
+          if (pngBlob) resolve(pngBlob);
+          else reject(new Error('Collector card export failed'));
+        }, 'image/png');
+      });
+    }
+
+    // Collector Share Card Modal Controller
+    const shareCardModal = document.getElementById('share-card-modal');
+    const shareTitleInput = document.getElementById('share-art-title');
+    const sharePreviewImg = document.getElementById('share-card-preview-img');
+    const sharePreviewFrame = document.getElementById('share-preview-frame');
+    const sharePreviewLoading = document.getElementById('share-preview-loading');
+    const shareThemeGroup = document.getElementById('share-theme-group');
+    const shareFormatGroup = document.getElementById('share-format-group');
+    const shareCancelBtn = document.getElementById('share-cancel-btn');
+    const shareDownloadBtn = document.getElementById('share-download-btn');
+    const shareNativeBtn = document.getElementById('share-native-btn');
+
+    const shareCardState = {
+      theme: 'light',
+      format: 'story',
+      editionNo: String(Math.floor(10 + Math.random() * 890)).padStart(3, '0'),
+      currentBlob: null,
+      previewUrl: null,
+      renderSeq: 0
+    };
+
+    async function refreshShareCardPreview() {
+      if (!shareCardModal) return;
+      const seq = ++shareCardState.renderSeq;
+      if (sharePreviewLoading) sharePreviewLoading.classList.remove('hidden');
+      if (sharePreviewFrame) {
+        sharePreviewFrame.classList.toggle('format-feed', shareCardState.format === 'feed');
+      }
+      try {
+        const blob = await generateCollectorCardBlob({
+          title: shareTitleInput ? shareTitleInput.value : 'Imperfect Vessel',
+          theme: shareCardState.theme,
+          format: shareCardState.format,
+          editionNo: shareCardState.editionNo
+        });
+        if (seq !== shareCardState.renderSeq) return;
+        if (shareCardState.previewUrl) URL.revokeObjectURL(shareCardState.previewUrl);
+        shareCardState.currentBlob = blob;
+        shareCardState.previewUrl = URL.createObjectURL(blob);
+        if (sharePreviewImg) {
+          sharePreviewImg.src = shareCardState.previewUrl;
+          sharePreviewImg.classList.add('loaded');
+        }
+        if (sharePreviewLoading) sharePreviewLoading.classList.add('hidden');
+      } catch (err) {
+        console.error('Collector card render error:', err);
+      }
+    }
+
+    function downloadCollectorCardBlob(blob, title) {
+      const slug = (title || 'imperfect-vessel').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'vessel';
+      const pngUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = pngUrl;
+      a.download = `imperfect-vessel-${slug}-${shareCardState.format}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(pngUrl), 1500);
+    }
+
+    document.getElementById('save-btn').addEventListener('click', () => {
+      if (!shareCardModal) return;
+      shareCardState.editionNo = String(Math.floor(10 + Math.random() * 890)).padStart(3, '0');
+      if (shareTitleInput) shareTitleInput.value = generateTitle();
+      shareCardModal.classList.add('visible');
+      shareCardModal.setAttribute('aria-hidden', 'false');
+      refreshShareCardPreview();
     });
+
+    function closeShareCardModal() {
+      if (!shareCardModal) return;
+      if (shareTitleInput) shareTitleInput.blur();
+      shareCardModal.classList.remove('visible');
+      shareCardModal.setAttribute('aria-hidden', 'true');
+      window.scrollTo(0, 0);
+    }
+
+    if (shareCancelBtn) shareCancelBtn.addEventListener('click', closeShareCardModal);
+    if (shareCardModal) {
+      shareCardModal.addEventListener('click', (e) => {
+        if (e.target === shareCardModal) closeShareCardModal();
+      });
+    }
+
+    let shareTitleDebounce = null;
+    if (shareTitleInput) {
+      shareTitleInput.addEventListener('input', () => {
+        clearTimeout(shareTitleDebounce);
+        shareTitleDebounce = setTimeout(refreshShareCardPreview, 180);
+      });
+    }
+
+    if (shareThemeGroup) {
+      shareThemeGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.share-toggle-btn');
+        if (!btn) return;
+        shareThemeGroup.querySelectorAll('.share-toggle-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        shareCardState.theme = btn.dataset.theme;
+        refreshShareCardPreview();
+      });
+    }
+
+    if (shareFormatGroup) {
+      shareFormatGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.share-toggle-btn');
+        if (!btn) return;
+        shareFormatGroup.querySelectorAll('.share-toggle-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        shareCardState.format = btn.dataset.format;
+        refreshShareCardPreview();
+      });
+    }
+
+    if (shareDownloadBtn) {
+      shareDownloadBtn.addEventListener('click', async () => {
+        if (!shareCardState.currentBlob) await refreshShareCardPreview();
+        if (shareCardState.currentBlob) {
+          downloadCollectorCardBlob(shareCardState.currentBlob, shareTitleInput ? shareTitleInput.value : 'vessel');
+          const orig = shareDownloadBtn.textContent;
+          shareDownloadBtn.textContent = 'SAVED';
+          shareDownloadBtn.setAttribute('data-text', 'SAVED');
+          setTimeout(() => {
+            shareDownloadBtn.textContent = orig;
+            shareDownloadBtn.setAttribute('data-text', orig);
+          }, 1600);
+        }
+      });
+    }
+
+    if (shareNativeBtn) {
+      shareNativeBtn.addEventListener('click', async () => {
+        if (!shareCardState.currentBlob) await refreshShareCardPreview();
+        const blob = shareCardState.currentBlob;
+        if (!blob) return;
+        const title = (shareTitleInput ? shareTitleInput.value.trim() : '') || 'Imperfect Vessel';
+        const file = new File([blob], 'imperfect-vessel-card.png', { type: 'image/png' });
+        const shareText = `${title} — "${currentFinalText}" · Created in Imperfect Vessel`;
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ title: 'Imperfect Vessel', text: shareText, files: [file] });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+        // Clean desktop fallback: instant download + feedback
+        downloadCollectorCardBlob(blob, title);
+        const orig = shareNativeBtn.textContent;
+        shareNativeBtn.textContent = 'SAVED';
+        shareNativeBtn.setAttribute('data-text', 'SAVED');
+        setTimeout(() => {
+          shareNativeBtn.textContent = orig;
+          shareNativeBtn.setAttribute('data-text', orig);
+        }, 1600);
+      });
+    }
+
+    // Expose hook for automated visual QA testing
+    window._ivGenerateCollectorCardBlob = generateCollectorCardBlob;
 
     // -------------------------------------------------------------
     // Firebase & Mock Service Layer for Gallery of Flaws
@@ -2970,34 +3643,36 @@
           items = [];
         }
         
-        if (!items || items.length === 0) {
+        const hasLegacyBrokenSvg = Array.isArray(items) && items.some(it => typeof it.imageUrl === 'string' && it.imageUrl.startsWith('data:image/svg+xml;utf8,<svg'));
+        if (!items || items.length === 0 || hasLegacyBrokenSvg) {
           const createSampleSvg = (bg, shards, title) => {
-            return `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" width="600" height="450"><rect width="600" height="450" fill="${bg}"/><g transform="translate(300, 210)">${shards}</g><text x="300" y="420" font-family="'Cormorant Garamond', Georgia, serif" font-size="16" letter-spacing="3" fill="%235a5854" text-anchor="middle">${title}</text></svg>`;
+            const raw = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" width="600" height="450"><rect width="600" height="450" fill="${bg}"/><g transform="translate(300, 210)">${shards}</g><text x="300" y="420" font-family="'Clash Grotesk Variable', 'Plus Jakarta Sans', sans-serif" font-size="16" letter-spacing="3" fill="#5a5854" text-anchor="middle">${title}</text></svg>`;
+            return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(raw)}`;
           };
 
-          const svg1 = createSampleSvg('%23e8e5df', `
-            <polygon points="-80,-120 20,-140 60,-60 -30,-40" fill="%23d8c8b8" stroke="%23c5a059" stroke-width="3"/>
-            <polygon points="30,-130 110,-90 90,10 10,-30" fill="%232e2c29" stroke="%23c5a059" stroke-width="3"/>
-            <polygon points="-110,-50 -20,-30 -40,80 -120,40" fill="%23b8aba0" stroke="%23c5a059" stroke-width="3"/>
-            <polygon points="-10,-20 80,0 60,110 -20,70" fill="%23e2dad0" stroke="%23c5a059" stroke-width="3"/>
-            <polygon points="-50,90 40,80 10,150 -60,140" fill="%231e1d1a" stroke="%23c5a059" stroke-width="3"/>
-            <circle cx="50" cy="-40" r="12" fill="none" stroke="%231e1d1a" stroke-width="2"/>
-            <path d="M-60,-20 Q-40,-60 -20,-20" fill="none" stroke="%23c5a059" stroke-width="2"/>
+          const svg1 = createSampleSvg('#e8e5df', `
+            <polygon points="-80,-120 20,-140 60,-60 -30,-40" fill="#d8c8b8" stroke="#c5a059" stroke-width="3"/>
+            <polygon points="30,-130 110,-90 90,10 10,-30" fill="#2e2c29" stroke="#c5a059" stroke-width="3"/>
+            <polygon points="-110,-50 -20,-30 -40,80 -120,40" fill="#b8aba0" stroke="#c5a059" stroke-width="3"/>
+            <polygon points="-10,-20 80,0 60,110 -20,70" fill="#e2dad0" stroke="#c5a059" stroke-width="3"/>
+            <polygon points="-50,90 40,80 10,150 -60,140" fill="#1e1d1a" stroke="#c5a059" stroke-width="3"/>
+            <circle cx="50" cy="-40" r="12" fill="none" stroke="#1e1d1a" stroke-width="2"/>
+            <path d="M-60,-20 Q-40,-60 -20,-20" fill="none" stroke="#c5a059" stroke-width="2"/>
           `, 'Portrait of a Fractured Thought');
 
-          const svg2 = createSampleSvg('%23dedbd4', `
-            <polygon points="-100,-100 0,-150 70,-80 -40,-40" fill="%233a3834" stroke="%23d4af37" stroke-width="3.5"/>
-            <polygon points="10,-140 120,-80 80,40 0,-20" fill="%23c4b9ac" stroke="%23d4af37" stroke-width="3.5"/>
-            <polygon points="-80,-30 0,-10 -20,90 -90,50" fill="%23eae5dd" stroke="%23d4af37" stroke-width="3.5"/>
-            <polygon points="10,0 90,50 40,140 -20,80" fill="%231a1917" stroke="%23d4af37" stroke-width="3.5"/>
-            <path d="M-30,-70 Q10,-10 40,-80" fill="none" stroke="%231e1d1a" stroke-width="2.5"/>
+          const svg2 = createSampleSvg('#dedbd4', `
+            <polygon points="-100,-100 0,-150 70,-80 -40,-40" fill="#3a3834" stroke="#d4af37" stroke-width="3.5"/>
+            <polygon points="10,-140 120,-80 80,40 0,-20" fill="#c4b9ac" stroke="#d4af37" stroke-width="3.5"/>
+            <polygon points="-80,-30 0,-10 -20,90 -90,50" fill="#eae5dd" stroke="#d4af37" stroke-width="3.5"/>
+            <polygon points="10,0 90,50 40,140 -20,80" fill="#1a1917" stroke="#d4af37" stroke-width="3.5"/>
+            <path d="M-30,-70 Q10,-10 40,-80" fill="none" stroke="#1e1d1a" stroke-width="2.5"/>
           `, 'Golden Solitude No. 4');
 
-          const svg3 = createSampleSvg('%23e5e2db', `
-            <polygon points="-70,-130 40,-120 70,-40 -20,-60" fill="%23b0a599" stroke="%23c5a059" stroke-width="3"/>
-            <polygon points="50,-110 110,-50 60,50 0,-30" fill="%2322211e" stroke="%23c5a059" stroke-width="3"/>
-            <polygon points="-100,-40 -10,-50 -30,60 -90,40" fill="%23f2ede6" stroke="%23c5a059" stroke-width="3"/>
-            <polygon points="0,-20 70,60 10,130 -40,50" fill="%237a746c" stroke="%23c5a059" stroke-width="3"/>
+          const svg3 = createSampleSvg('#e5e2db', `
+            <polygon points="-70,-130 40,-120 70,-40 -20,-60" fill="#b0a599" stroke="#c5a059" stroke-width="3"/>
+            <polygon points="50,-110 110,-50 60,50 0,-30" fill="#22211e" stroke="#c5a059" stroke-width="3"/>
+            <polygon points="-100,-40 -10,-50 -30,60 -90,40" fill="#f2ede6" stroke="#c5a059" stroke-width="3"/>
+            <polygon points="0,-20 70,60 10,130 -40,50" fill="#7a746c" stroke="#c5a059" stroke-width="3"/>
           `, 'Unlearning Symmetry');
 
           items = [
@@ -3490,9 +4165,11 @@
           card.style.opacity = '1';
         }
         
-        const escapedTitle = (item.title || "Untitled").replace(/"/g, '&quot;');
-        const escapedCreator = (item.creatorName || "Anonymous").replace(/"/g, '&quot;');
-        
+        const safeTitle = String(item.title || "Untitled");
+        const safeCreator = String(item.creatorName || "Anonymous");
+        const rawUrl = String(item.imageUrl || "");
+        const safeImgUrl = /^(https?:\/\/|data:image\/)/i.test(rawUrl) ? rawUrl : "";
+
         // Format date
         let dateStr = "";
         if (item.createdAt) {
@@ -3500,21 +4177,39 @@
           dateStr = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
         }
 
-        card.innerHTML = `
-          ${dateStr ? `<p class="card-date">${dateStr}</p>` : ''}
-          <div class="card-preview-container">
-            <img class="card-preview" src="${item.imageUrl}" alt="${escapedTitle}">
-          </div>
-          <div class="card-info">
-            <h3 class="card-title">${escapedTitle}</h3>
-            <p class="card-creator">${escapedCreator}</p>
-          </div>
-        `;
+        if (dateStr) {
+          const dateEl = document.createElement('p');
+          dateEl.className = 'card-date';
+          dateEl.textContent = dateStr;
+          card.appendChild(dateEl);
+        }
+
+        const previewWrap = document.createElement('div');
+        previewWrap.className = 'card-preview-container';
+        const previewImg = document.createElement('img');
+        previewImg.className = 'card-preview';
+        previewImg.loading = 'lazy';
+        previewImg.src = safeImgUrl;
+        previewImg.alt = safeTitle;
+        previewWrap.appendChild(previewImg);
+        card.appendChild(previewWrap);
+
+        const infoEl = document.createElement('div');
+        infoEl.className = 'card-info';
+        const titleEl = document.createElement('h3');
+        titleEl.className = 'card-title';
+        titleEl.textContent = safeTitle;
+        const creatorEl = document.createElement('p');
+        creatorEl.className = 'card-creator';
+        creatorEl.textContent = safeCreator;
+        infoEl.appendChild(titleEl);
+        infoEl.appendChild(creatorEl);
+        card.appendChild(infoEl);
 
         // Click to enlarge pure image in Lightbox
         card.addEventListener('click', (e) => {
           e.stopPropagation();
-          openImageLightbox(item.imageUrl, item.title);
+          if (safeImgUrl) openImageLightbox(safeImgUrl, safeTitle);
         });
 
         galleryGrid.appendChild(card);
@@ -3673,44 +4368,75 @@
       });
     }
 
-    // Universal Escape Key Handler for Overlays & Modals
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (simpleLightbox && simpleLightbox.classList.contains('visible')) {
-          closeImageLightbox();
-          return;
-        }
-        if (publishModal && publishModal.classList.contains('visible')) {
-          document.getElementById('publish-art-title').blur();
-          document.getElementById('publish-creator-name').blur();
-          publishModal.classList.remove('visible');
-          window.scrollTo(0, 0);
-          return;
-        }
-        if (galleryOverlay && galleryOverlay.classList.contains('visible')) {
-          galleryOverlay.classList.remove('visible');
-          document.documentElement.classList.remove('overlay-open');
-          window.scrollTo(0, 0);
-          return;
-        }
-        if (aboutOverlay && aboutOverlay.classList.contains('visible')) {
-          aboutOverlay.classList.remove('visible');
-          document.documentElement.classList.remove('overlay-open');
-          window.scrollTo(0, 0);
-          return;
-        }
-      }
-    });
-
-    // Start loop
-    animate();
-
-    // About Overlay Interaction
+    // About Overlay DOM refs (hoisted above overlay/popstate handlers)
     const aboutBtn = document.getElementById('about-btn');
     const aboutOverlay = document.getElementById('about-overlay');
     const aboutCloseBtn = document.getElementById('about-close-btn');
     const aboutMobileCloseBtn = document.getElementById('about-mobile-close-btn');
 
+    function closeTopmostOverlay() {
+      if (simpleLightbox && simpleLightbox.classList.contains('visible')) {
+        closeImageLightbox();
+        return true;
+      }
+      if (shareCardModal && shareCardModal.classList.contains('visible')) {
+        closeShareCardModal();
+        return true;
+      }
+      if (publishModal && publishModal.classList.contains('visible')) {
+        const t = document.getElementById('publish-art-title');
+        const c = document.getElementById('publish-creator-name');
+        if (t) t.blur();
+        if (c) c.blur();
+        publishModal.classList.remove('visible');
+        window.scrollTo(0, 0);
+        return true;
+      }
+      if (galleryOverlay && galleryOverlay.classList.contains('visible')) {
+        galleryOverlay.classList.remove('visible');
+        document.documentElement.classList.remove('overlay-open');
+        window.scrollTo(0, 0);
+        return true;
+      }
+      if (aboutOverlay && aboutOverlay.classList.contains('visible')) {
+        aboutOverlay.classList.remove('visible');
+        document.documentElement.classList.remove('overlay-open');
+        window.scrollTo(0, 0);
+        return true;
+      }
+      return false;
+    }
+
+    // Push a lightweight history entry whenever an overlay/modal opens so browser Back closes it instead of leaving the site
+    function pushOverlayHistory(tag) {
+      try {
+        if (!window.history || !window.history.pushState) return;
+        if (!window.history.state || window.history.state.ivOverlay !== tag) {
+          window.history.pushState({ ivOverlay: tag }, '');
+        }
+      } catch (_) {}
+    }
+
+    [galleryBtn, aboutBtn, publishBtn, document.getElementById('save-btn')].forEach((trigger) => {
+      if (!trigger) return;
+      trigger.addEventListener('click', () => pushOverlayHistory(trigger.id));
+    });
+
+    window.addEventListener('popstate', () => {
+      closeTopmostOverlay();
+    });
+
+    // Universal Escape Key Handler for Overlays & Modals
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeTopmostOverlay();
+      }
+    });
+
+    // Start loop
+    mainRafId = requestAnimationFrame(animate);
+
+    // About Overlay Interaction
     function closeAboutOverlay() {
       aboutOverlay.classList.remove('visible');
       document.documentElement.classList.remove('overlay-open');
@@ -3736,13 +4462,6 @@
           closeAboutOverlay();
         });
       }
-      
-      // Close overlay on Escape key press
-      window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && aboutOverlay.classList.contains('visible')) {
-          closeAboutOverlay();
-        }
-      });
     }
 
     // Scroll listener to hide overlay close buttons when scrolled down, and show them at the very top

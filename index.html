@@ -3,14 +3,25 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Imperfect Vessel</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Imperfect Vessel — Break Perfection. Let the Gold Fill the Cracks.</title>
+  <meta name="description" content="An interactive web art experience exploring perfectionism, Picasso's Cubism, and Japanese Kintsugi. Shatter, rearrange, glaze, and let go.">
+  <meta name="theme-color" content="#e8e6e1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Imperfect Vessel">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Imperfect Vessel">
+  <meta property="og:description" content="Break perfection. Rearrange the pieces. Let the gold fill the cracks.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Imperfect Vessel">
+  <meta name="twitter:description" content="Break perfection. Rearrange the pieces. Let the gold fill the cracks.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=18.0">
+  <link rel="stylesheet" href="style.css?v=23.0">
   <link rel="icon" type="image/svg+xml" href="logo.svg">
   <link rel="shortcut icon" href="favicon.ico">
 </head>
@@ -19,8 +30,8 @@
   <div id="ll-loader">
     <div class="fallback-logo-anim">
       <svg class="loader-logo-svg" width="220" height="70" viewBox="0 0 220 70" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <text class="anim-text-1" x="0" y="25" font-family="'Cormorant Garamond', 'Times New Roman', serif" font-size="22" font-weight="500" fill="#181716">Imperfection</text>
-        <text class="anim-text-2" x="36" y="50" font-family="'Cormorant Garamond', 'Times New Roman', serif" font-size="22" font-weight="500" fill="#181716">Vessel</text>
+        <text class="anim-text-1" x="0" y="25" font-family="'Clash Grotesk Variable', 'Clash Grotesk', sans-serif" font-size="22" font-weight="500" fill="#181716">Imperfect</text>
+        <text class="anim-text-2" x="36" y="50" font-family="'Clash Grotesk Variable', 'Clash Grotesk', sans-serif" font-size="22" font-weight="500" fill="#181716">Vessel</text>
         <g transform="translate(155, 10) scale(0.65)" class="anim-shards">
           <polygon points="0,0 48,0 24,24" fill="#181716" class="shard-1" />
           <polygon points="50,0 98,0 74,24" fill="#181716" class="shard-2" />
@@ -32,6 +43,7 @@
     <video id="loader-video" src="logo_video.mp4" autoplay muted playsinline webkit-playsinline preload="auto">
       <source src="logo_video.mp4" type="video/mp4">
     </video>
+    <div id="loader-skip-hint" class="loader-skip-hint" aria-hidden="true">TAP TO SKIP</div>
   </div>
 
   <!-- Narrative Prologue -->
@@ -40,9 +52,9 @@
       <div id="prologue-logo" class="logo-container">
         <svg class="site-logo-svg" width="180" height="50" viewBox="0 0 180 50" fill="none"
           xmlns="http://www.w3.org/2000/svg">
-          <text x="0" y="20" font-family="'Cormorant Garamond', 'Times New Roman', serif" font-size="18"
-            font-weight="500" fill="currentColor">Imperfection</text>
-          <text x="36" y="38" font-family="'Cormorant Garamond', 'Times New Roman', serif" font-size="18"
+          <text x="0" y="20" font-family="'Clash Grotesk Variable', 'Clash Grotesk', sans-serif" font-size="18"
+            font-weight="500" fill="currentColor">Imperfect</text>
+          <text x="36" y="38" font-family="'Clash Grotesk Variable', 'Clash Grotesk', sans-serif" font-size="18"
             font-weight="500" fill="currentColor">Vessel</text>
           <g transform="translate(125, 8) scale(0.5)">
             <polygon points="0,0 48,0 24,24" fill="currentColor" />
@@ -278,6 +290,7 @@
     </svg>
   </button>
 
+  <div id="first-play-hint" class="first-play-hint" aria-live="polite"></div>
   <button id="let-go-btn" data-text="RELEASE">RELEASE</button>
   <button id="done-arrange-btn" class="hidden" data-text="DONE">DONE</button>
   <div id="final-message"></div>
@@ -311,23 +324,21 @@
       </svg>
       <span class="btn-label">REARRANGE</span>
     </button>
-    <button id="save-btn" class="dock-btn tab-btn" data-text="SAVE (PNG)" title="Save as PNG">
+    <button id="save-btn" class="dock-btn tab-btn" data-text="SHARE CARD" title="Collector Share Card" aria-label="Share Collector Card">
       <svg class="btn-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
-        <polyline points="17 21 17 13 7 13 7 21"></polyline>
-        <polyline points="7 3 7 8 15 8"></polyline>
+        stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+        <polyline points="16 6 12 2 8 6"></polyline>
+        <line x1="12" y1="2" x2="12" y2="15"></line>
       </svg>
-      <span class="btn-label">SAVE (PNG)</span>
+      <span class="btn-label">SHARE CARD</span>
     </button>
-    <button id="publish-btn" class="dock-btn primary-dock-btn" data-text="PUBLISH" title="Publish">
+    <button id="publish-btn" class="dock-btn primary-dock-btn" data-text="PUBLISH" title="Publish to Community" aria-label="Publish to Community">
       <svg class="btn-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="18" cy="5" r="3" />
-        <circle cx="6" cy="12" r="3" />
-        <circle cx="18" cy="19" r="3" />
-        <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-        <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="2" y1="12" x2="22" y2="12"></line>
+        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
       </svg>
       <span class="btn-label">PUBLISH</span>
     </button>
@@ -553,7 +564,53 @@
     </div>
   </div>
 
-  <script src="script.js?v=17.0"></script>
+  <!-- Collector Share Card Modal -->
+  <div id="share-card-modal" class="modal-overlay" aria-hidden="true">
+    <div class="modal-content share-modal-content">
+      <div class="share-card-layout">
+        <div class="share-preview-stage">
+          <div class="share-preview-frame" id="share-preview-frame">
+            <img id="share-card-preview-img" src="" alt="Collector Share Card Preview">
+            <div id="share-preview-loading" class="share-preview-loading">Rendering Edition…</div>
+          </div>
+        </div>
+        <div class="share-controls-col">
+          <div class="share-eyebrow">COLLECTOR EDITION CARD</div>
+          <h2 class="modal-title share-modal-title">Share your vessel</h2>
+
+          <div class="modal-form-group">
+            <label for="share-art-title">ARTWORK TITLE</label>
+            <input type="text" id="share-art-title" autocomplete="off" placeholder="e.g. Portrait of a Shattered Vessel">
+          </div>
+
+          <div class="share-control-row">
+            <div class="share-control-group">
+              <span class="share-control-label">EDITION</span>
+              <div class="share-toggle-group" id="share-theme-group">
+                <button type="button" class="share-toggle-btn active" data-theme="light">Gallery Stone</button>
+                <button type="button" class="share-toggle-btn" data-theme="dark">Obsidian</button>
+              </div>
+            </div>
+            <div class="share-control-group">
+              <span class="share-control-label">FORMAT</span>
+              <div class="share-toggle-group" id="share-format-group">
+                <button type="button" class="share-toggle-btn active" data-format="story">9:16 Story</button>
+                <button type="button" class="share-toggle-btn" data-format="feed">4:5 Feed</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-actions share-modal-actions">
+            <button id="share-cancel-btn" class="action-btn" data-text="CLOSE">CLOSE</button>
+            <button id="share-download-btn" class="action-btn" data-text="DOWNLOAD">DOWNLOAD</button>
+            <button id="share-native-btn" class="action-btn primary-btn" data-text="SHARE">SHARE</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js?v=21.0"></script>
 </body>
 
 </html>
