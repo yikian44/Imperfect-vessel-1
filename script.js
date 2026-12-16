@@ -229,18 +229,67 @@
 
       if (video) {
         let introDone = false;
+        let hasStartedPlaying = false;
+        let autoplayBlocked = false;
+        let playStartTs = 0;
         let skipHintTimer = null;
-        let fallbackTimer = setTimeout(() => triggerFallback(false), 9000);
+        let fallbackTimer = null;
         let autoplayCheckTimer = null;
         const introStartTs = Date.now();
+
+        const scheduleFallback = (delayMs, markSeen = false) => {
+          if (introDone) return;
+          clearTimeout(fallbackTimer);
+          fallbackTimer = setTimeout(() => {
+            if (
+              !introDone &&
+              hasStartedPlaying &&
+              !video.paused &&
+              !video.ended &&
+              Number.isFinite(video.duration) &&
+              video.duration > 0 &&
+              video.currentTime < video.duration - 0.25
+            ) {
+              const remainingMs = Math.max(1500, (video.duration - video.currentTime) * 1000 + 3000);
+              scheduleFallback(remainingMs, true);
+              return;
+            }
+            triggerFallback(false, markSeen);
+          }, delayMs);
+        };
+
+        const markPlaying = () => {
+          if (introDone) return;
+          if (!hasStartedPlaying) {
+            hasStartedPlaying = true;
+            autoplayBlocked = false;
+            playStartTs = Date.now();
+            clearTimeout(autoplayCheckTimer);
+            video.classList.add('is-playing');
+          }
+          const duration = (Number.isFinite(video.duration) && video.duration > 0) ? video.duration : 10.5;
+          const remainingMs = Math.max(1500, (duration - video.currentTime) * 1000 + 3500);
+          scheduleFallback(remainingMs, true);
+        };
 
         const attemptPlay = () => {
           if (introDone) return;
           video.muted = true;
+          video.defaultMuted = true;
+          video.playsInline = true;
+          video.setAttribute('muted', '');
+          video.setAttribute('playsinline', '');
+          video.setAttribute('webkit-playsinline', '');
           try {
             const playPromise = video.play();
-            if (playPromise !== undefined && typeof playPromise.catch === 'function') {
-              playPromise.catch(() => {});
+            if (playPromise !== undefined && typeof playPromise.then === 'function') {
+              playPromise.then(() => {
+                autoplayBlocked = false;
+              }).catch((err) => {
+                if (err && err.name === 'NotAllowedError') {
+                  autoplayBlocked = true;
+                }
+              });
             }
           } catch (_) {}
         };
@@ -249,35 +298,53 @@
           if (introDone) return;
           if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') {
             e.preventDefault();
-            triggerFallback(true);
+            triggerFallback(true, true);
           }
+        };
+
+        const handleSkipHintTap = (e) => {
+          if (introDone) return;
+          e.stopPropagation();
+          triggerFallback(true, true);
         };
 
         const handleSkipTap = (e) => {
           if (introDone) return;
-          if (Date.now() - introStartTs < 350) {
+          if (skipHint && (e.target === skipHint || skipHint.contains(e.target))) {
+            e.stopPropagation();
+            triggerFallback(true, true);
+            return;
+          }
+          // If playback hasn't started yet (e.g. mobile autoplay blocked / buffering),
+          // let tapping the stage start the animation instead of skipping it.
+          if (!hasStartedPlaying || Date.now() - playStartTs < 450 || Date.now() - introStartTs < 350) {
             attemptPlay();
             return;
           }
           e.stopPropagation();
-          triggerFallback(true);
+          triggerFallback(true, true);
         };
 
-        function triggerFallback(fast = false) {
+        function triggerFallback(fast = false, markSeen = true) {
           if (introDone) return;
           introDone = true;
           clearTimeout(fallbackTimer);
           clearTimeout(skipHintTimer);
           clearTimeout(autoplayCheckTimer);
 
-          try { localStorage.setItem('iv_seen_intro', '1'); } catch (_) {}
+          if (markSeen) {
+            try { localStorage.setItem('iv_seen_intro', '1'); } catch (_) {}
+          }
           try { video.pause(); } catch (_) {}
 
           window.removeEventListener('touchstart', attemptPlay);
           window.removeEventListener('pointerdown', attemptPlay);
           window.removeEventListener('keydown', handleSkipKey);
           if (loader) loader.removeEventListener('click', handleSkipTap);
-          if (skipHint) skipHint.classList.remove('visible');
+          if (skipHint) {
+            skipHint.removeEventListener('click', handleSkipHintTap);
+            skipHint.classList.remove('visible');
+          }
 
           if (loader && loader.style.display !== 'none') {
             if (fast) loader.style.transitionDuration = '0.45s';
@@ -301,19 +368,36 @@
 
         // Returning visitors skip the 10s intro automatically (use ?intro=1 to replay)
         if (hasSeenIntro && !forceIntro) {
-          setTimeout(() => triggerFallback(true), 180);
+          setTimeout(() => triggerFallback(true, true), 180);
         } else {
           video.muted = true;
           video.defaultMuted = true;
           video.playsInline = true;
 
+          // Generous initial load ceiling so slow mobile networks never cut off buffering;
+          // once playback starts, markPlaying() reschedules to match the full video duration.
+          scheduleFallback(18000, false);
+
           attemptPlay();
+          if (!video.paused && video.readyState >= 2) {
+            markPlaying();
+          }
+          video.addEventListener('loadedmetadata', attemptPlay);
           video.addEventListener('canplay', attemptPlay);
           video.addEventListener('loadeddata', attemptPlay);
+          video.addEventListener('playing', markPlaying);
+          video.addEventListener('waiting', () => {
+            if (hasStartedPlaying && !introDone) {
+              const duration = (Number.isFinite(video.duration) && video.duration > 0) ? video.duration : 10.5;
+              const remainingMs = Math.max(3000, (duration - video.currentTime) * 1000 + 6000);
+              scheduleFallback(remainingMs, true);
+            }
+          });
           window.addEventListener('touchstart', attemptPlay, { passive: true });
           window.addEventListener('pointerdown', attemptPlay, { passive: true });
           window.addEventListener('keydown', handleSkipKey);
           if (loader) loader.addEventListener('click', handleSkipTap);
+          if (skipHint) skipHint.addEventListener('click', handleSkipHintTap);
 
           if (skipHint) {
             skipHint.textContent = isCoarsePointer ? 'TAP TO SKIP' : 'CLICK TO SKIP';
@@ -322,19 +406,27 @@
             }, 1100);
           }
 
-          video.addEventListener('error', () => triggerFallback(true));
+          video.addEventListener('error', () => triggerFallback(true, false));
 
+          // Only fall back early if the OS explicitly blocked autoplay (e.g. iOS Low Power Mode)
+          // or no video source is available; never cut off normal mobile buffering.
           autoplayCheckTimer = setTimeout(() => {
-            if (!introDone && video.paused && video.currentTime === 0) {
-              triggerFallback(false);
+            if (introDone || hasStartedPlaying || !video.paused || video.currentTime > 0) return;
+            if (autoplayBlocked || video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+              triggerFallback(false, false);
+            } else {
+              attemptPlay();
             }
-          }, 4500);
+          }, 6000);
 
-          video.addEventListener('ended', () => triggerFallback(false));
+          video.addEventListener('ended', () => triggerFallback(false, true));
 
           // Sync crystalline chime clink sound to play at 5.0 seconds
           let chimePlayed = false;
           video.addEventListener('timeupdate', () => {
+            if (!introDone && video.currentTime > 0.05 && !hasStartedPlaying) {
+              markPlaying();
+            }
             if (!introDone && video.currentTime >= 5.0 && !chimePlayed) {
               chimePlayed = true;
               try { if (typeof playClink === 'function') playClink(); } catch (_) {}
@@ -717,7 +809,7 @@
       initAudio();
       if (!audioCtx) return;
       if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
+        audioCtx.resume().catch(() => {});
       }
       try {
         initDrone();

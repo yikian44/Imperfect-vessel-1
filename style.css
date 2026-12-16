@@ -1342,7 +1342,19 @@
       max-height: 500px;
       object-fit: contain;
       pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
       filter: brightness(1.05) contrast(1.1);
+    }
+
+    #loader-video.is-playing {
+      opacity: 1;
+    }
+
+    @media (max-width: 768px) {
+      #loader-video {
+        max-height: 60dvh;
+      }
     }
 
     /* Lama Lama Text Roll-Up Hover Effect for Buttons */
@@ -3122,6 +3134,8 @@
     .loader-skip-hint.visible {
       opacity: 1;
       transform: translate(-50%, 0);
+      pointer-events: auto;
+      cursor: pointer;
     }
 
     @keyframes ivGoldPulse {
