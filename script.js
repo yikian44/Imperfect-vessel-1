@@ -224,6 +224,7 @@
       });
 
       if (video) {
+        const INTRO_PLAYBACK_RATE = 2.0;
         let introDone = false;
         let hasStartedPlaying = false;
         let autoplayBlocked = false;
@@ -232,6 +233,15 @@
         let fallbackTimer = null;
         let autoplayCheckTimer = null;
         const introStartTs = Date.now();
+
+        const applyPlaybackRate = () => {
+          try {
+            video.defaultPlaybackRate = INTRO_PLAYBACK_RATE;
+            if (video.playbackRate !== INTRO_PLAYBACK_RATE) {
+              video.playbackRate = INTRO_PLAYBACK_RATE;
+            }
+          } catch (_) {}
+        };
 
         const scheduleFallback = (delayMs) => {
           if (introDone) return;
@@ -246,7 +256,8 @@
               video.duration > 0 &&
               video.currentTime < video.duration - 0.25
             ) {
-              const remainingMs = Math.max(2000, (video.duration - video.currentTime) * 1000 + 4000);
+              const rate = video.playbackRate > 0 ? video.playbackRate : INTRO_PLAYBACK_RATE;
+              const remainingMs = Math.max(2000, ((video.duration - video.currentTime) / rate) * 1000 + 4000);
               scheduleFallback(remainingMs);
               return;
             }
@@ -256,6 +267,7 @@
 
         const markPlaying = () => {
           if (introDone) return;
+          applyPlaybackRate();
           if (!hasStartedPlaying) {
             hasStartedPlaying = true;
             autoplayBlocked = false;
@@ -264,12 +276,14 @@
             if (loader) loader.classList.add('video-playing');
           }
           const duration = (Number.isFinite(video.duration) && video.duration > 0) ? video.duration : 10.5;
-          const remainingMs = Math.max(2000, (duration - video.currentTime) * 1000 + 4500);
+          const rate = video.playbackRate > 0 ? video.playbackRate : INTRO_PLAYBACK_RATE;
+          const remainingMs = Math.max(2000, ((duration - video.currentTime) / rate) * 1000 + 4500);
           scheduleFallback(remainingMs);
         };
 
         const attemptPlay = () => {
           if (introDone) return;
+          applyPlaybackRate();
           // Do not mutate attributes or re-call play() if the video is already actively playing
           if (!video.paused && !video.ended) {
             if (video.readyState >= 2) markPlaying();
@@ -283,6 +297,7 @@
             if (playPromise !== undefined && typeof playPromise.then === 'function') {
               playPromise.then(() => {
                 autoplayBlocked = false;
+                applyPlaybackRate();
                 if (!video.paused && video.readyState >= 2) markPlaying();
               }).catch((err) => {
                 if (err && err.name === 'NotAllowedError') {
@@ -365,6 +380,7 @@
         video.muted = true;
         video.defaultMuted = true;
         video.playsInline = true;
+        applyPlaybackRate();
 
         // Generous initial load ceiling so slow mobile networks never cut off buffering;
         // once playback starts, markPlaying() reschedules to match the full video duration.
@@ -379,11 +395,13 @@
         video.addEventListener('loadedmetadata', attemptPlay);
         video.addEventListener('canplay', attemptPlay);
         video.addEventListener('loadeddata', attemptPlay);
+        video.addEventListener('play', applyPlaybackRate);
         video.addEventListener('playing', markPlaying);
         video.addEventListener('waiting', () => {
           if (hasStartedPlaying && !introDone) {
             const duration = (Number.isFinite(video.duration) && video.duration > 0) ? video.duration : 10.5;
-            const remainingMs = Math.max(3000, (duration - video.currentTime) * 1000 + 6000);
+            const rate = video.playbackRate > 0 ? video.playbackRate : INTRO_PLAYBACK_RATE;
+            const remainingMs = Math.max(3000, ((duration - video.currentTime) / rate) * 1000 + 6000);
             scheduleFallback(remainingMs);
           }
         });
