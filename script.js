@@ -133,8 +133,8 @@
     let topZIndex = 100;
 
 
-    // Prologue Sequence
-    window.addEventListener('load', () => {
+    // Prologue Sequence — run immediately once DOM is ready (do NOT wait for window.load / external fonts)
+    function initIntroSequence() {
       // Pre-bake complex SVG filters into static image patterns to prevent lag on mobile while keeping the organic look
       const bake = (svgString, imgId) => {
         const encoded = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgString);
@@ -169,10 +169,6 @@
       const skipHint = document.getElementById('loader-skip-hint');
       const firstPlayHint = document.getElementById('first-play-hint');
       const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-      const forceIntro = new URLSearchParams(window.location.search).get('intro') === '1';
-
-      let hasSeenIntro = false;
-      try { hasSeenIntro = localStorage.getItem('iv_seen_intro') === '1'; } catch (_) {}
 
       let firstHintDismissed = false;
       let firstHintTimer = null;
@@ -237,7 +233,7 @@
         let autoplayCheckTimer = null;
         const introStartTs = Date.now();
 
-        const scheduleFallback = (delayMs, markSeen = false) => {
+        const scheduleFallback = (delayMs) => {
           if (introDone) return;
           clearTimeout(fallbackTimer);
           fallbackTimer = setTimeout(() => {
@@ -250,11 +246,11 @@
               video.duration > 0 &&
               video.currentTime < video.duration - 0.25
             ) {
-              const remainingMs = Math.max(1500, (video.duration - video.currentTime) * 1000 + 3000);
-              scheduleFallback(remainingMs, true);
+              const remainingMs = Math.max(2000, (video.duration - video.currentTime) * 1000 + 4000);
+              scheduleFallback(remainingMs);
               return;
             }
-            triggerFallback(false, markSeen);
+            triggerFallback(false);
           }, delayMs);
         };
 
@@ -265,26 +261,29 @@
             autoplayBlocked = false;
             playStartTs = Date.now();
             clearTimeout(autoplayCheckTimer);
-            video.classList.add('is-playing');
+            if (loader) loader.classList.add('video-playing');
           }
           const duration = (Number.isFinite(video.duration) && video.duration > 0) ? video.duration : 10.5;
-          const remainingMs = Math.max(1500, (duration - video.currentTime) * 1000 + 3500);
-          scheduleFallback(remainingMs, true);
+          const remainingMs = Math.max(2000, (duration - video.currentTime) * 1000 + 4500);
+          scheduleFallback(remainingMs);
         };
 
         const attemptPlay = () => {
           if (introDone) return;
+          // Do not mutate attributes or re-call play() if the video is already actively playing
+          if (!video.paused && !video.ended) {
+            if (video.readyState >= 2) markPlaying();
+            return;
+          }
           video.muted = true;
           video.defaultMuted = true;
           video.playsInline = true;
-          video.setAttribute('muted', '');
-          video.setAttribute('playsinline', '');
-          video.setAttribute('webkit-playsinline', '');
           try {
             const playPromise = video.play();
             if (playPromise !== undefined && typeof playPromise.then === 'function') {
               playPromise.then(() => {
                 autoplayBlocked = false;
+                if (!video.paused && video.readyState >= 2) markPlaying();
               }).catch((err) => {
                 if (err && err.name === 'NotAllowedError') {
                   autoplayBlocked = true;
@@ -298,43 +297,40 @@
           if (introDone) return;
           if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') {
             e.preventDefault();
-            triggerFallback(true, true);
+            triggerFallback(true);
           }
         };
 
         const handleSkipHintTap = (e) => {
           if (introDone) return;
           e.stopPropagation();
-          triggerFallback(true, true);
+          triggerFallback(true);
         };
 
         const handleSkipTap = (e) => {
           if (introDone) return;
           if (skipHint && (e.target === skipHint || skipHint.contains(e.target))) {
             e.stopPropagation();
-            triggerFallback(true, true);
+            triggerFallback(true);
             return;
           }
-          // If playback hasn't started yet (e.g. mobile autoplay blocked / buffering),
-          // let tapping the stage start the animation instead of skipping it.
-          if (!hasStartedPlaying || Date.now() - playStartTs < 450 || Date.now() - introStartTs < 350) {
+          // If playback hasn't started yet (e.g. iOS Low Power Mode paused autoplay),
+          // let tapping the stage start the animation instead of dismissing it.
+          if (!hasStartedPlaying || Date.now() - playStartTs < 800 || Date.now() - introStartTs < 500) {
             attemptPlay();
             return;
           }
           e.stopPropagation();
-          triggerFallback(true, true);
+          triggerFallback(true);
         };
 
-        function triggerFallback(fast = false, markSeen = true) {
+        function triggerFallback(fast = false) {
           if (introDone) return;
           introDone = true;
           clearTimeout(fallbackTimer);
           clearTimeout(skipHintTimer);
           clearTimeout(autoplayCheckTimer);
 
-          if (markSeen) {
-            try { localStorage.setItem('iv_seen_intro', '1'); } catch (_) {}
-          }
           try { video.pause(); } catch (_) {}
 
           window.removeEventListener('touchstart', attemptPlay);
@@ -366,73 +362,70 @@
           }
         }
 
-        // Returning visitors skip the 10s intro automatically (use ?intro=1 to replay)
-        if (hasSeenIntro && !forceIntro) {
-          setTimeout(() => triggerFallback(true, true), 180);
+        video.muted = true;
+        video.defaultMuted = true;
+        video.playsInline = true;
+
+        // Generous initial load ceiling so slow mobile networks never cut off buffering;
+        // once playback starts, markPlaying() reschedules to match the full video duration.
+        scheduleFallback(20000);
+
+        if (!video.paused && video.readyState >= 2) {
+          markPlaying();
         } else {
-          video.muted = true;
-          video.defaultMuted = true;
-          video.playsInline = true;
-
-          // Generous initial load ceiling so slow mobile networks never cut off buffering;
-          // once playback starts, markPlaying() reschedules to match the full video duration.
-          scheduleFallback(18000, false);
-
           attemptPlay();
-          if (!video.paused && video.readyState >= 2) {
+        }
+
+        video.addEventListener('loadedmetadata', attemptPlay);
+        video.addEventListener('canplay', attemptPlay);
+        video.addEventListener('loadeddata', attemptPlay);
+        video.addEventListener('playing', markPlaying);
+        video.addEventListener('waiting', () => {
+          if (hasStartedPlaying && !introDone) {
+            const duration = (Number.isFinite(video.duration) && video.duration > 0) ? video.duration : 10.5;
+            const remainingMs = Math.max(3000, (duration - video.currentTime) * 1000 + 6000);
+            scheduleFallback(remainingMs);
+          }
+        });
+        window.addEventListener('touchstart', attemptPlay, { passive: true });
+        window.addEventListener('pointerdown', attemptPlay, { passive: true });
+        window.addEventListener('keydown', handleSkipKey);
+        if (loader) loader.addEventListener('click', handleSkipTap);
+        if (skipHint) skipHint.addEventListener('click', handleSkipHintTap);
+
+        if (skipHint) {
+          skipHint.textContent = isCoarsePointer ? 'TAP TO SKIP' : 'CLICK TO SKIP';
+          skipHintTimer = setTimeout(() => {
+            if (!introDone) skipHint.classList.add('visible');
+          }, 1100);
+        }
+
+        video.addEventListener('error', () => triggerFallback(true));
+
+        // Only fall back early if the OS explicitly blocked autoplay (e.g. iOS Low Power Mode)
+        // or no video source is available; never cut off normal mobile buffering.
+        autoplayCheckTimer = setTimeout(() => {
+          if (introDone || hasStartedPlaying || !video.paused || video.currentTime > 0) return;
+          if (autoplayBlocked || video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+            triggerFallback(false);
+          } else {
+            attemptPlay();
+          }
+        }, 7000);
+
+        video.addEventListener('ended', () => triggerFallback(false));
+
+        // Sync crystalline chime clink sound to play at 5.0 seconds
+        let chimePlayed = false;
+        video.addEventListener('timeupdate', () => {
+          if (!introDone && video.currentTime > 0.05 && !hasStartedPlaying) {
             markPlaying();
           }
-          video.addEventListener('loadedmetadata', attemptPlay);
-          video.addEventListener('canplay', attemptPlay);
-          video.addEventListener('loadeddata', attemptPlay);
-          video.addEventListener('playing', markPlaying);
-          video.addEventListener('waiting', () => {
-            if (hasStartedPlaying && !introDone) {
-              const duration = (Number.isFinite(video.duration) && video.duration > 0) ? video.duration : 10.5;
-              const remainingMs = Math.max(3000, (duration - video.currentTime) * 1000 + 6000);
-              scheduleFallback(remainingMs, true);
-            }
-          });
-          window.addEventListener('touchstart', attemptPlay, { passive: true });
-          window.addEventListener('pointerdown', attemptPlay, { passive: true });
-          window.addEventListener('keydown', handleSkipKey);
-          if (loader) loader.addEventListener('click', handleSkipTap);
-          if (skipHint) skipHint.addEventListener('click', handleSkipHintTap);
-
-          if (skipHint) {
-            skipHint.textContent = isCoarsePointer ? 'TAP TO SKIP' : 'CLICK TO SKIP';
-            skipHintTimer = setTimeout(() => {
-              if (!introDone) skipHint.classList.add('visible');
-            }, 1100);
+          if (!introDone && video.currentTime >= 5.0 && !chimePlayed) {
+            chimePlayed = true;
+            try { if (typeof playClink === 'function') playClink(); } catch (_) {}
           }
-
-          video.addEventListener('error', () => triggerFallback(true, false));
-
-          // Only fall back early if the OS explicitly blocked autoplay (e.g. iOS Low Power Mode)
-          // or no video source is available; never cut off normal mobile buffering.
-          autoplayCheckTimer = setTimeout(() => {
-            if (introDone || hasStartedPlaying || !video.paused || video.currentTime > 0) return;
-            if (autoplayBlocked || video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
-              triggerFallback(false, false);
-            } else {
-              attemptPlay();
-            }
-          }, 6000);
-
-          video.addEventListener('ended', () => triggerFallback(false, true));
-
-          // Sync crystalline chime clink sound to play at 5.0 seconds
-          let chimePlayed = false;
-          video.addEventListener('timeupdate', () => {
-            if (!introDone && video.currentTime > 0.05 && !hasStartedPlaying) {
-              markPlaying();
-            }
-            if (!introDone && video.currentTime >= 5.0 && !chimePlayed) {
-              chimePlayed = true;
-              try { if (typeof playClink === 'function') playClink(); } catch (_) {}
-            }
-          });
-        }
+        });
       } else {
         isPrologue = false;
         isIntroComplete = true;
@@ -441,7 +434,13 @@
         if (loader) loader.style.display = 'none';
         scheduleFirstPlayHint();
       }
-    });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initIntroSequence, { once: true });
+    } else {
+      initIntroSequence();
+    }
 
     // Custom Cursor Logic
     const customCursor = document.getElementById('custom-cursor');

@@ -1342,13 +1342,13 @@
       max-height: 500px;
       object-fit: contain;
       pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.25s ease;
+      opacity: 1;
       filter: brightness(1.05) contrast(1.1);
     }
 
-    #loader-video.is-playing {
-      opacity: 1;
+    #ll-loader.video-playing .fallback-logo-anim {
+      opacity: 0;
+      transition: opacity 0.25s ease;
     }
 
     @media (max-width: 768px) {
